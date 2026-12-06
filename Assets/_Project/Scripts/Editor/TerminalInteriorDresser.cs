@@ -90,6 +90,7 @@ namespace Restobus.EditorTools
             var floor = Load("M_TerrazzoFloor");
             if (floor != null) { floor.SetColor("_BaseColor", new Color(0.66f, 0.64f, 0.6f)); EditorUtility.SetDirty(floor); }
 
+            TerminalTexturePainter.Paint(); // after ToonMat/wall tints above, which it overrides
             GameObjectUtility.SetStaticEditorFlags(root.gameObject, StaticEditorFlags.BatchingStatic);
             AssetDatabase.SaveAssets();
             EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());

@@ -1,4 +1,4 @@
-// Restobus stylized toon shader for URP.
+﻿// Restobus stylized toon shader for URP.
 // Soft cel-shaded main light, banded additional lights, rim light, SH ambient, emission.
 Shader "Restobus/Toon"
 {
@@ -28,6 +28,8 @@ Shader "Restobus/Toon"
         _Saturation ("Saturation", Range(0,2)) = 1.1
         _Cutoff ("Alpha Cutoff", Range(0,1)) = 0.5
         [Toggle(_ALPHATEST_ON)] _AlphaClip ("Alpha Clip", Float) = 0
+        [Toggle(_WORLDUV)] _WorldUV ("World-space Triplanar UV", Float) = 0
+        _WorldScale ("Triplanar Tile Size (m)", Float) = 2
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull", Float) = 2
     }
 
@@ -56,6 +58,7 @@ Shader "Restobus/Toon"
             half _AmbientStrength;
             half _Saturation;
             half _Cutoff;
+            float _WorldScale;
         CBUFFER_END
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
         TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
@@ -72,6 +75,7 @@ Shader "Restobus/Toon"
             #pragma vertex vert
             #pragma fragment frag
             #pragma shader_feature_local _ALPHATEST_ON
+            #pragma shader_feature_local _WORLDUV
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
@@ -126,13 +130,24 @@ Shader "Restobus/Toon"
             half4 frag(Varyings i, bool isFront : SV_IsFrontFace) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                half4 albedo = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv) * _BaseColor;
+                #if defined(_WORLDUV)
+                    // Triplanar in world metres: tiles evenly on any mesh, whatever its UVs.
+                    float3 wp = i.positionWS / max(_WorldScale, 0.01);
+                    half3 bw = pow(abs(normalize(i.normalWS)), 4);
+                    bw /= (bw.x + bw.y + bw.z);
+                    half4 albedo = (SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, wp.zy) * bw.x
+                                  + SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, wp.xz) * bw.y
+                                  + SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, wp.xy) * bw.z) * _BaseColor;
+                    half3 N = normalize(i.normalWS);
+                #else
+                    half4 albedo = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv) * _BaseColor;
+                    half3 nTS = UnpackNormalScale(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, i.uv), _BumpScale);
+                    half3 bit = i.tangentWS.w * cross(i.normalWS, i.tangentWS.xyz);
+                    half3 N = normalize(mul(nTS, half3x3(i.tangentWS.xyz, bit, i.normalWS)));
+                #endif
                 #if defined(_ALPHATEST_ON)
                     clip(albedo.a - _Cutoff);
                 #endif
-                half3 nTS = UnpackNormalScale(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, i.uv), _BumpScale);
-                half3 bit = i.tangentWS.w * cross(i.normalWS, i.tangentWS.xyz);
-                half3 N = normalize(mul(nTS, half3x3(i.tangentWS.xyz, bit, i.normalWS)));
                 N = isFront ? N : -N;
                 half3 V = GetWorldSpaceNormalizeViewDir(i.positionWS);
 

@@ -13,6 +13,7 @@ Material:
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords:
   - _ALPHATEST_ON
+  - _WORLDUV
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -25,7 +26,7 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _BaseMap:
-        m_Texture: {fileID: 0}
+        m_Texture: {fileID: 2800000, guid: d43f92fdec142504d95f6b443af6eadb, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BumpMap:
@@ -51,8 +52,10 @@ Material:
     - _ShadeThreshold: 0.05
     - _ShadowStrength: 0.85
     - _SpecStrength: 0.25
+    - _WorldScale: 1.5
+    - _WorldUV: 1
     m_Colors:
-    - _BaseColor: {r: 0.7673756, g: 0.6342527, b: 0.48452914, a: 1}
+    - _BaseColor: {r: 0.95, g: 0.82, b: 0.66, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _RimColor: {r: 1, g: 0.86, b: 0.68, a: 1}
     - _ShadeColor: {r: 0.7, g: 0.73, b: 0.88, a: 1}
