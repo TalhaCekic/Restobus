@@ -65,8 +65,14 @@ namespace Restobus.EditorTools
             foreach (var x in new[] { -6f, 20f })
                 Board(new Vector3(x, 4.4f, -41.5f), boardBody, amber, cyan, steel);
 
+            // Ticket booth partitions read as blank white boxes from the side: clad them in wood.
+            foreach (var r in Object.FindObjectsByType<MeshRenderer>())
+                if (r.name.StartsWith("Tk_Part")) r.sharedMaterial = wood;
+
             Planters();
             Crowd();
+            SpreadPeople();
+            QACameras();
             FacadeWindows();
 
             var probe = new GameObject("Hall_ReflectionProbe").AddComponent<ReflectionProbe>();
@@ -141,6 +147,59 @@ namespace Restobus.EditorTools
                 m.SetColor("_BaseColor", tint);
                 EditorUtility.SetDirty(m);
             }
+        }
+
+        /// <summary>Push placed people apart so no two stand closer than MinGap (XZ). Few iterations are enough.</summary>
+        static void SpreadPeople()
+        {
+            const float MinGap = 0.65f;
+            const int Iterations = 12;
+            var people = GameObject.Find("People");
+            if (people == null) return;
+            var t = new Transform[people.transform.childCount];
+            for (int i = 0; i < t.Length; i++) t[i] = people.transform.GetChild(i);
+            // ponytail: O(n^2) per pass, fine for ~100 people; use a grid if the crowd grows to thousands.
+            for (int it = 0; it < Iterations; it++)
+                for (int i = 0; i < t.Length; i++)
+                    for (int j = i + 1; j < t.Length; j++)
+                    {
+                        var d = t[j].position - t[i].position;
+                        d.y = 0;
+                        float m = d.magnitude;
+                        if (m >= MinGap) continue;
+                        var push = (m < 1e-3f ? Vector3.right : d / m) * ((MinGap - m) * 0.5f);
+                        t[i].position -= push;
+                        t[j].position += push;
+                    }
+        }
+
+        /// <summary>Fixed review viewpoints (EditorOnly, disabled) that QA captures render from.</summary>
+        [MenuItem("Restobus/Create QA Cameras")]
+        public static void QACameras()
+        {
+            var old = GameObject.Find("QA_Cameras");
+            if (old != null) Object.DestroyImmediate(old);
+            var qa = new GameObject("QA_Cameras") { tag = "EditorOnly" };
+            void Add(string n, Vector3 p, Vector3 target, float fov)
+            {
+                var g = new GameObject(n);
+                g.transform.SetParent(qa.transform);
+                g.transform.position = p;
+                g.transform.LookAt(target);
+                var c = g.AddComponent<Camera>();
+                c.fieldOfView = fov;
+                c.enabled = false;
+                var d = g.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                d.renderPostProcessing = true;
+                d.antialiasing = UnityEngine.Rendering.Universal.AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            }
+            Add("QA_Top", new Vector3(0, 90, 15), new Vector3(0, 0, -22), 60);
+            Add("QA_Island", new Vector3(-4, 1.7f, -11), new Vector3(-12, 1.5f, -22), 65);
+            Add("QA_Inside", new Vector3(10, 1.7f, -34), new Vector3(-15, 2f, -44), 70);
+            Add("QA_Hall", new Vector3(-8, 2f, -49.5f), new Vector3(20, 2.5f, -34), 70);
+            Add("QA_Coach", new Vector3(21, 2.2f, -7), new Vector3(29, 1.5f, -20), 60);
+            Add("QA_Facade", new Vector3(5, 2.5f, -6), new Vector3(0, 5, -32), 65);
+            Add("QA_Far", new Vector3(-70, 25, 40), new Vector3(0, 0, -25), 50);
         }
 
         static void Planters()

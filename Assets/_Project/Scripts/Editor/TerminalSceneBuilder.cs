@@ -311,7 +311,11 @@ namespace Restobus.EditorTools
                     m.SetFloat("_Saturation", 1.1f);
                     if (n.Contains("asphalt"))
                     {
-                        m.SetColor("_BaseColor", new Color(0.62f, 0.62f, 0.64f));
+                        m.SetColor("_BaseColor", new Color(0.8f, 0.8f, 0.83f));
+                        // Yard is mostly in canopy shadow: lift ambient; rim lit the whole ground at grazing angles.
+                        m.SetFloat("_AmbientStrength", 1.6f);
+                        m.SetFloat("_RimStrength", 0.12f);
+                        m.SetFloat("_SpecStrength", 0f);
                         m.SetFloat("_Saturation", 0.35f); // texture has tan patches; keep the yard grey
                     }
                     if (n.Contains("rubber")) m.SetColor("_BaseColor", new Color(0.13f, 0.13f, 0.13f));
