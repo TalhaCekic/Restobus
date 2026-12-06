@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -11,7 +11,17 @@ namespace Restobus.Terminal
     /// </summary>
     public class PedestrianCrowd : MonoBehaviour
     {
-        [SerializeField] private List<GameObject> characterPrefabs = new();
+        [System.Serializable]
+        private struct Character
+        {
+            public GameObject prefab;
+            [Tooltip("Optional: Speed-driven Idle/Walk controller for a rigged prefab. Without it the body bobs.")]
+            public RuntimeAnimatorController controller;
+        }
+
+        [SerializeField] private List<Character> characters = new();
+        [Tooltip("Ground speed (m/s) at which the walk clip plays at 1x, so feet do not slide.")]
+        [SerializeField] private float walkClipSpeed = 1.2f;
         [SerializeField] private List<Transform> pointsOfInterest = new();
         [SerializeField] private int count = 40;
         [SerializeField] private Vector2 walkSpeed = new(1.1f, 1.6f);
@@ -28,21 +38,32 @@ namespace Restobus.Terminal
             public float LingerUntil;
             public float Phase;
             public bool Walking;
+            public Animator Animator;
         }
 
+        private static readonly int SpeedId = Animator.StringToHash("Speed");
         private readonly List<Walker> walkers = new();
 
         private void Start()
         {
-            if (characterPrefabs.Count == 0 || pointsOfInterest.Count == 0) return;
+            if (characters.Count == 0 || pointsOfInterest.Count == 0) return;
             for (int i = 0; i < count; i++)
             {
                 if (!TryRandomPoint(out var pos)) continue;
                 var root = new GameObject("Walker_" + i);
                 root.transform.SetParent(transform);
                 root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
-                var body = Instantiate(characterPrefabs[i % characterPrefabs.Count], root.transform);
+                var kind = characters[i % characters.Count];
+                var body = Instantiate(kind.prefab, root.transform);
                 body.transform.localPosition = Vector3.zero;
+                Animator animator = null;
+                if (kind.controller != null)
+                {
+                    animator = body.GetComponent<Animator>();
+                    if (animator == null) animator = body.AddComponent<Animator>();
+                    animator.runtimeAnimatorController = kind.controller;
+                    animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+                }
                 var agent = root.AddComponent<NavMeshAgent>();
                 agent.speed = Random.Range(walkSpeed.x, walkSpeed.y);
                 agent.radius = 0.3f;
@@ -52,7 +73,7 @@ namespace Restobus.Terminal
                 agent.autoBraking = true;
                 agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance;
                 agent.avoidancePriority = Random.Range(30, 70);
-                walkers.Add(new Walker { Agent = agent, Body = body.transform, LingerUntil = Time.time + Random.Range(0f, linger.y), Phase = Random.value * 10f });
+                walkers.Add(new Walker { Agent = agent, Body = body.transform, LingerUntil = Time.time + Random.Range(0f, linger.y), Phase = Random.value * 10f, Animator = animator });
             }
         }
 
@@ -75,8 +96,15 @@ namespace Restobus.Terminal
                     w.Walking = true;
                 }
 
-                // Step bob: phase advances with distance walked, so it stops when the walker stops.
                 float speed = a.velocity.magnitude;
+                if (w.Animator != null)
+                {
+                    w.Animator.SetFloat(SpeedId, speed);
+                    w.Animator.speed = speed > 0.2f ? speed / walkClipSpeed : 1f;
+                    continue;
+                }
+
+                // Step bob: phase advances with distance walked, so it stops when the walker stops.
                 w.Phase += speed * Time.deltaTime / stepLength * Mathf.PI;
                 w.Body.localPosition = new Vector3(0f, Mathf.Abs(Mathf.Sin(w.Phase)) * bobHeight * Mathf.Clamp01(speed), 0f);
             }

@@ -289,11 +289,15 @@ namespace Restobus.EditorTools
 
             var crowd = nav.AddComponent<Restobus.Terminal.PedestrianCrowd>();
             var so = new SerializedObject(crowd);
-            var prefabs = so.FindProperty("characterPrefabs");
+            var chars = so.FindProperty("characters");
             foreach (var kind in new[] { "CH_Business", "CH_Man", "CH_Woman", "CH_Tourist" })
             {
-                prefabs.InsertArrayElementAtIndex(prefabs.arraySize);
-                prefabs.GetArrayElementAtIndex(prefabs.arraySize - 1).objectReferenceValue = AssetDatabase.LoadAssetAtPath<GameObject>(CharDir + kind + ".fbx");
+                // Prefer the rigged, animated version (ArtSource/Rigged/rig_<kind>.blend export) when it exists.
+                var rigged = SetupRiggedCharacter(kind);
+                chars.InsertArrayElementAtIndex(chars.arraySize);
+                var e = chars.GetArrayElementAtIndex(chars.arraySize - 1);
+                e.FindPropertyRelative("prefab").objectReferenceValue = rigged.prefab != null ? rigged.prefab : AssetDatabase.LoadAssetAtPath<GameObject>(CharDir + kind + ".fbx");
+                e.FindPropertyRelative("controller").objectReferenceValue = rigged.controller;
             }
             var poiList = so.FindProperty("pointsOfInterest");
             foreach (Transform p in pois)
@@ -302,6 +306,48 @@ namespace Restobus.EditorTools
                 poiList.GetArrayElementAtIndex(poiList.arraySize - 1).objectReferenceValue = p;
             }
             so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>
+        /// Configures Characters/Rigged/&lt;kind&gt;_Rigged.fbx (Generic rig, looping Idle/Walk, toon material remap)
+        /// and builds a Speed blend-tree controller for it. Returns nulls when the rigged file is missing.
+        /// </summary>
+        static (GameObject prefab, RuntimeAnimatorController controller) SetupRiggedCharacter(string kind)
+        {
+            string path = CharDir + "Rigged/" + kind + "_Rigged.fbx";
+            if (!(AssetImporter.GetAtPath(path) is ModelImporter imp)) return (null, null);
+
+            imp.animationType = ModelImporterAnimationType.Generic;
+            imp.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
+            imp.materialLocation = ModelImporterMaterialLocation.InPrefab;
+            var clips = imp.defaultClipAnimations;
+            foreach (var c in clips) c.loopTime = true;
+            imp.clipAnimations = clips;
+            imp.SaveAndReimport();
+            foreach (var m in AssetDatabase.LoadAllAssetsAtPath(path))
+                if (m is Material mat && Load(mat.name) is Material toon)
+                    imp.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), mat.name), toon);
+            imp.SaveAndReimport();
+
+            AnimationClip idle = null, walk = null;
+            foreach (var a in AssetDatabase.LoadAllAssetsAtPath(path))
+                if (a is AnimationClip ac && !ac.name.StartsWith("__"))
+                {
+                    if (ac.name.Contains("Idle")) idle = ac;
+                    if (ac.name.Contains("Walk")) walk = ac;
+                }
+            if (idle == null || walk == null) return (AssetDatabase.LoadAssetAtPath<GameObject>(path), null);
+
+            string ctrlPath = CharDir + "Rigged/" + kind + "_Pedestrian.controller";
+            AssetDatabase.DeleteAsset(ctrlPath);
+            var ctrl = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
+            ctrl.AddParameter("Speed", AnimatorControllerParameterType.Float);
+            var state = ctrl.CreateBlendTreeInController("Locomotion", out var tree);
+            tree.blendParameter = "Speed";
+            tree.AddChild(idle, 0f);
+            tree.AddChild(walk, 0.5f);
+            ctrl.layers[0].stateMachine.defaultState = state;
+            return (AssetDatabase.LoadAssetAtPath<GameObject>(path), ctrl);
         }
 
         static Unity.AI.Navigation.NavMeshModifier Modifier(GameObject g)
