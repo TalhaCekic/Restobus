@@ -97,6 +97,7 @@ namespace Restobus.EditorTools
             SetupLighting();
             SetupCamera();
             PolishLook();
+            TerminalInteriorDresser.Dress();
             EditorSceneManager.SaveScene(scene, ScenePath);
             Debug.Log($"[Restobus] Terminal scene built: {data.items.Length} placements, {missing.Count} missing prefabs.");
         }
