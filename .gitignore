@@ -139,3 +139,6 @@ crashlytics-build.properties
 
 # Editor/IDE
 .vscode/
+
+/Screenshots/
+/ArtSource/
