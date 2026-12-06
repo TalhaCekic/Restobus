@@ -74,6 +74,7 @@ namespace Restobus.EditorTools
             SpreadPeople();
             QACameras();
             SetupTraffic();
+            SetupPedestrians();
             FacadeWindows();
 
             var probe = new GameObject("Hall_ReflectionProbe").AddComponent<ReflectionProbe>();
@@ -234,6 +235,81 @@ namespace Restobus.EditorTools
                 AddBay(traffic.transform, bayList, new Vector3(minX - BayPitch, anyBus.position.y, anyBus.position.z), anyBus.rotation);
             }
             so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>
+        /// Bakes a walkable NavMesh (yard asphalt and grass excluded, door leaves ignored, moving or
+        /// standing actors ignored), drops points of interest and adds the wandering crowd.
+        /// </summary>
+        [MenuItem("Restobus/Setup Pedestrians")]
+        public static void SetupPedestrians()
+        {
+            var old = GameObject.Find("Navigation");
+            if (old != null) Object.DestroyImmediate(old);
+
+            foreach (var r in Object.FindObjectsByType<MeshRenderer>())
+            {
+                string n = r.name;
+                if (n.StartsWith("Asphalt_") || n.StartsWith("Grass_") || n.StartsWith("Mark_"))
+                    Modifier(r.gameObject).ignoreFromBuild = true; // a not-walkable area here would also win over coplanar floors
+                else if (n.StartsWith("Bldg_DoorLeaf"))
+                    Modifier(r.gameObject).ignoreFromBuild = true;
+            }
+            foreach (var groupName in new[] { "Vehicles", "People", "Traffic", "QA_Cameras" })
+            {
+                var g = GameObject.Find(groupName);
+                if (g != null) Modifier(g).ignoreFromBuild = true;
+            }
+            var dressing = GameObject.Find("Interior_Dressing");
+            if (dressing != null)
+                foreach (Transform t in dressing.transform)
+                    if (t.name is "Queue" or "CafeGuest" or "Traveller") Modifier(t.gameObject).ignoreFromBuild = true;
+
+            var nav = new GameObject("Navigation");
+            var surface = nav.AddComponent<Unity.AI.Navigation.NavMeshSurface>();
+            surface.collectObjects = Unity.AI.Navigation.CollectObjects.All;
+            surface.useGeometry = UnityEngine.AI.NavMeshCollectGeometry.RenderMeshes;
+            surface.BuildNavMesh();
+            const string dataPath = "Assets/_Project/Scenes/Terminal_NavMesh.asset";
+            AssetDatabase.DeleteAsset(dataPath);
+            AssetDatabase.CreateAsset(surface.navMeshData, dataPath);
+
+            var pois = new GameObject("POI").transform;
+            pois.SetParent(nav.transform);
+            void Poi(float x, float z) { var p = new GameObject("P").transform; p.SetParent(pois); p.position = new Vector3(x, 0f, z); }
+            for (float x = 12f; x <= 44.1f; x += 8f) Poi(x, -44.5f);           // ticket desks
+            foreach (var x in new[] { -18f, -23f, -28f }) Poi(x, -45.5f);       // cafe counter
+            foreach (var x in new[] { 6f, 28f, 42f }) Poi(x, -36.6f);           // waiting seats
+            Poi(0f, -34.5f); Poi(-44f, -44f);                                   // info desk, WC
+            foreach (var x in new[] { -35f, -21f, -7f, 7f, 21f, 35f }) { Poi(x, -31.6f); Poi(x, -28.4f); } // doors in/out
+            for (float x = -45f; x <= 45.1f; x += 15f) Poi(x, -25f);           // canopy walkway
+            var outward = new Vector3(0.53f, 0f, 0.85f);                         // island axis, same lean as the bays
+            for (float x = -35.37f; x <= 35.4f; x += 11.79f)
+                foreach (var d in new[] { 4f, 9f }) { var p = new Vector3(x, 0f, -20f) + outward * d; Poi(p.x, p.z); }
+
+            var crowd = nav.AddComponent<Restobus.Terminal.PedestrianCrowd>();
+            var so = new SerializedObject(crowd);
+            var prefabs = so.FindProperty("characterPrefabs");
+            foreach (var kind in new[] { "CH_Business", "CH_Man", "CH_Woman", "CH_Tourist" })
+            {
+                prefabs.InsertArrayElementAtIndex(prefabs.arraySize);
+                prefabs.GetArrayElementAtIndex(prefabs.arraySize - 1).objectReferenceValue = AssetDatabase.LoadAssetAtPath<GameObject>(CharDir + kind + ".fbx");
+            }
+            var poiList = so.FindProperty("pointsOfInterest");
+            foreach (Transform p in pois)
+            {
+                poiList.InsertArrayElementAtIndex(poiList.arraySize);
+                poiList.GetArrayElementAtIndex(poiList.arraySize - 1).objectReferenceValue = p;
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static Unity.AI.Navigation.NavMeshModifier Modifier(GameObject g)
+        {
+            var m = g.GetComponent<Unity.AI.Navigation.NavMeshModifier>();
+            if (m == null) m = g.AddComponent<Unity.AI.Navigation.NavMeshModifier>();
+            m.overrideArea = true;
+            return m;
         }
 
         static void AddBay(Transform parent, SerializedProperty list, Vector3 pos, Quaternion rot)
