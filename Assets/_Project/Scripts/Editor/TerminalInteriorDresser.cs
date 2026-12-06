@@ -73,6 +73,7 @@ namespace Restobus.EditorTools
             Crowd();
             SpreadPeople();
             QACameras();
+            SetupTraffic();
             FacadeWindows();
 
             var probe = new GameObject("Hall_ReflectionProbe").AddComponent<ReflectionProbe>();
@@ -200,6 +201,48 @@ namespace Restobus.EditorTools
             Add("QA_Coach", new Vector3(21, 2.2f, -7), new Vector3(29, 1.5f, -20), 60);
             Add("QA_Facade", new Vector3(5, 2.5f, -6), new Vector3(0, 5, -32), 65);
             Add("QA_Far", new Vector3(-70, 25, 40), new Vector3(0, 0, -25), 50);
+        }
+
+        /// <summary>Bay markers at every parked bus plus the empty sixth bay, and a BusTraffic driver.</summary>
+        [MenuItem("Restobus/Setup Bus Traffic")]
+        public static void SetupTraffic()
+        {
+            var old = GameObject.Find("Traffic");
+            if (old != null) Object.DestroyImmediate(old);
+            var vehicles = GameObject.Find("Vehicles");
+            if (vehicles == null) return;
+
+            var traffic = new GameObject("Traffic");
+            var so = new SerializedObject(traffic.AddComponent<Restobus.Terminal.BusTraffic>());
+            var busList = so.FindProperty("buses");
+            var bayList = so.FindProperty("bays");
+            Transform anyBus = null;
+            foreach (Transform t in vehicles.transform)
+            {
+                if (!t.name.StartsWith("Bus_")) continue;
+                anyBus = t;
+                busList.InsertArrayElementAtIndex(busList.arraySize);
+                busList.GetArrayElementAtIndex(busList.arraySize - 1).objectReferenceValue = t;
+                AddBay(traffic.transform, bayList, t.position, t.rotation);
+            }
+            // Sixth bay (Blender k5) is empty in the layout: same lean, one pitch further along -X.
+            const float BayPitch = 11.79f;
+            if (anyBus != null)
+            {
+                float minX = float.MaxValue;
+                foreach (Transform t in vehicles.transform) if (t.name.StartsWith("Bus_")) minX = Mathf.Min(minX, t.position.x);
+                AddBay(traffic.transform, bayList, new Vector3(minX - BayPitch, anyBus.position.y, anyBus.position.z), anyBus.rotation);
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static void AddBay(Transform parent, SerializedProperty list, Vector3 pos, Quaternion rot)
+        {
+            var bay = new GameObject("Bay_" + list.arraySize).transform;
+            bay.SetParent(parent);
+            bay.SetPositionAndRotation(pos, rot);
+            list.InsertArrayElementAtIndex(list.arraySize);
+            list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = bay;
         }
 
         static void Planters()
